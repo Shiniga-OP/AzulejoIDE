@@ -1,6 +1,7 @@
 package com.azulejo;
 
 import com.apkc.compilacao.Aapt2;
+import com.apkc.compilacao.AnalisadorEcj;
 import com.apkc.compilacao.Processo;
 import com.apkc.projeto.Projeto;
 import com.apkc.projeto.Chave;
@@ -37,6 +38,7 @@ public class InicioActivity extends Activity {
 	public Logs logs;
 	public static String raiz;
 	public VisaoEditor visaoEditor;
+	public DetectorEcj detectorEcj;
 	public GerenciadorArquivos gerenciador;
 	public FrameLayout tela;
 	public View editor;
@@ -59,7 +61,7 @@ public class InicioActivity extends Activity {
 		}
 		androidJar = raiz + "/android.jar";
 		lambdasJar = null; // raiz + "/core-lambda-stubs.jar";
-		
+
 		final TokenizadorJava tokJava = new TokenizadorJava();
 
 		visaoEditor = new VisaoEditor(
@@ -71,12 +73,15 @@ public class InicioActivity extends Activity {
 		);
 		final CompletadorJars completadorJars = new CompletadorJars(new CompletadorPalavras(tokJava.PALAVRAS_CHAVE, tokJava.TIPOS));
 		visaoEditor.completador = completadorJars;
+		detectorEcj = new DetectorEcj();
+		visaoEditor.detector = detectorEcj;
 		new Thread(new Runnable() {
 				@Override
 				public void run() {
 					final List<File> jars = new ArrayList<File>();
 					jars.add(new File(androidJar));
 					completadorJars.indice = new IndiceJars(jars);
+					detectorEcj.analisador = new AnalisadorEcj(jars, "1.7");
 				}
 			}).start();
 		editor = new EditorAndroidCanvas(this, visaoEditor);
@@ -98,6 +103,15 @@ public class InicioActivity extends Activity {
 					moduloAtual = gerenciador.atual;
 					abrirProjeto.setVisibility(View.GONE);
 					Toast.makeText(InicioActivity.this, "Projeto aberto: " + moduloAtual.getName(), Toast.LENGTH_SHORT).show();
+
+					// o analisador passa a enxergar também os jars do módulo
+					final List<File> jarsModulo = jarsDoModulo();
+					new Thread(new Runnable() {
+							@Override
+							public void run() {
+								detectorEcj.analisador = new AnalisadorEcj(jarsModulo, "1.7");
+							}
+						}).start();
 				}
 			});
 		gerenciador.addView(abrirProjeto, new LinearLayout.LayoutParams(-1, -2));
@@ -195,6 +209,17 @@ public class InicioActivity extends Activity {
 				}
 			});
 		return botao;
+	}
+
+	// android.jar + os jars que o modulo.auto do módulo aberto declara em biblis
+	public List<File> jarsDoModulo() {
+		final List<File> r = new ArrayList<File>();
+		r.add(new File(androidJar));
+		final No biblis = ArquivoAuto.carregarModulo(moduloAtual).pos("biblis");
+		if(biblis != null) {
+			for(String padrao : textos(biblis.pos("jars"))) r.addAll(Biblis.jars(moduloAtual.getAbsolutePath() + "/" + padrao));
+		}
+		return r;
 	}
 
 	// compila so o modulo aberto pelo botao "Abrir projeto" (le direto o modulo.auto dele, sem projeto.auto)

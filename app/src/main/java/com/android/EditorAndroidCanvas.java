@@ -516,9 +516,15 @@ public class EditorAndroidCanvas extends View {
             }
 
             @Override
-            public boolean commitText(CharSequence texto, int novoCursor) {
-                final String t = texto.toString();
-                final int linha = editor.cursor.linha();
+			public boolean commitText(CharSequence texto, int novoCursor) {
+				final String t = texto.toString();
+				if(t.equals("\n") && editor.aceitarPrimeira()) {
+					limparComposicao();
+					invalidate();
+					avisarTeclado();
+					return true;
+				}
+				final int linha = editor.cursor.linha();
                 if(composInicio >= 0) {
                     // finaliza a composicao: troca o trecho sugerido pelo texto final
                     final int colIni = rmIntervalo(composLinha, composInicio, composFim);
@@ -739,6 +745,9 @@ public class EditorAndroidCanvas extends View {
                             editor.entrada.rmAntes(); break;
                         case KeyEvent.KEYCODE_FORWARD_DEL:
                             editor.entrada.rmDepois(); break;
+						case KeyEvent.KEYCODE_ENTER:
+							if(!editor.aceitarPrimeira()) return super.sendKeyEvent(evento);
+							break;
                         default:
                             return super.sendKeyEvent(evento);
                     }

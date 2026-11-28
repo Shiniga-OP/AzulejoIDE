@@ -24,4 +24,9 @@ public abstract class Editor {
 	public abstract void liberar();
 	public abstract float larguraSarjeta();
 	public abstract float larguraMaxLinha();
+	
+	// aceita a primeira sugestão se o popup estiver aberto; false = nada a fazer
+	public boolean aceitarPrimeira() {
+		return false;
+	}
 }

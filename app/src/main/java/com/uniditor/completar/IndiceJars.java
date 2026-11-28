@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,13 +14,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 /*
  * índice das classes de uma lista de jars (android.jar, bibliotecas do projeto)
  * o construtor só lista os nomes (rápido, rodar numa thread); cada .class só é lido
  * quando alguém pede os membros dele, e fica em cache
- * depois de pronto só a thread do editor mexe nele
+ * depois de pronto, várias threads podem consultar (editor e detector): origem e porSimples
+ * não mudam mais, e cache e falhas são concorrentes
  */
 public class IndiceJars {
     // um nome de membro com todas as suas sobrecargas juntas
@@ -36,8 +40,8 @@ public class IndiceJars {
 
     public final TreeMap<String, ZipFile> origem = new TreeMap<String, ZipFile>(); // interno -> jar
     public final TreeMap<String, List<String>> porSimples = new TreeMap<String, List<String>>(); // simples em minúsculo -> internos
-    public final Map<String, InfoClasse> cache = new HashMap<String, InfoClasse>();
-    public final Set<String> falhas = new HashSet<String>();
+    public final ConcurrentMap<String, InfoClasse> cache = new ConcurrentHashMap<String, InfoClasse>();
+    public final Set<String> falhas = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
     public IndiceJars(List<File> jars) {
         for(File jar : jars) {
@@ -129,8 +133,9 @@ public class IndiceJars {
                 if(e != null) {
                     entrada = zip.getInputStream(e);
                     final InfoClasse info = LeitorClasse.ler(entrada);
-                    cache.put(interno, info);
-                    return info;
+                    // se outra thread leu a mesma classe ao mesmo tempo, fica a primeira
+                    final InfoClasse anterior = cache.putIfAbsent(interno, info);
+                    return anterior != null ? anterior : info;
                 }
             } catch(IOException e) {
                 System.out.println("[ERRO]: ao ler " + interno + ": " + e.getMessage());
@@ -245,3 +250,4 @@ public class IndiceJars {
         }
     }
 }
+

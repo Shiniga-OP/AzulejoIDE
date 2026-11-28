@@ -15,7 +15,12 @@ import com.uniditor.sintaxe.Tokenizador;
 import com.uniditor.sintaxe.Token;
 import com.uniditor.completar.Completador;
 import com.uniditor.completar.Sugestao;
+import com.uniditor.detectar.Detector;
+import com.uniditor.detectar.Problema;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class VisaoEditor extends Editor {
     public float ESPACO_ESQ = 12f;
@@ -53,6 +58,24 @@ public class VisaoEditor extends Editor {
     public float popX, popY, popLarg, popAlt, popItemAlt;
 
     public Tokenizador tokenizador; // null = sem coloração nem complete
+
+    public Detector detector; // null = sem detecção de erros
+    public int COR_ERRO = 0xFFF44747;
+    public int COR_AVISO = 0xFFCCA700;
+    public int COR_FUNDO_ERRO = 0x22F44747;
+    public int COR_FUNDO_AVISO = 0x22CCA700;
+    public static final long INTERVALO_DETECCAO = 500L;
+    public volatile List<Problema> problemas = new ArrayList<Problema>();
+    public volatile int geracao = 0; // cada análise nova invalida a que ainda está rodando
+    public ExecutorService analise;
+    public String textoVisto = "";
+    public String textoAnalisado = null;
+    public long ultimoCheque = 0L;
+
+    // mensagem do problema já quebrada em linhas (o att() roda todo quadro, então só refaz quando muda)
+    public String msgQuebrada = null;
+    public float largQuebrada = 0f;
+    public List<String> linhasQuebradas = new ArrayList<String>();
 
     public VisaoEditor(Renderizador render, Tokenizador tokenizador) {
         this("", render, tokenizador);
@@ -132,6 +155,7 @@ public class VisaoEditor extends Editor {
         render.iniciarQuadro();
         render.limpar(COR_FUNDO);
         atualizarSugestoes();
+        atualizarProblemas();
 
         float altLinha = render.alturaLinha();
         float sarjetaLarg = larguraSarjeta();
@@ -142,6 +166,7 @@ public class VisaoEditor extends Editor {
 
         int primeiraLinha = Math.max(0, (int)(rolamentoY / altLinha));
         int ultimaLinha = Math.min(buffer.totalLinhas() - 1, (int)((rolamentoY + render.altura) / altLinha) + 1);
+        final List<Problema> lista = problemas;
 
         // === destaque de seleção ===
         Selecao sel = entrada.selecao();
@@ -162,6 +187,13 @@ public class VisaoEditor extends Editor {
                 if(xFim > xInicio) render.renderRetangulo(xInicio, y, xFim - xInicio, altLinha, COR_SELECAO);
             }
         }
+        // === fundo das linhas com problema ===
+        int linhaFundo = -1;
+        for(Problema p : lista) {
+            if(p.linha < primeiraLinha || p.linha > ultimaLinha || p.linha == linhaFundo) continue;
+            linhaFundo = p.linha;
+            render.renderRetangulo(sarjetaLarg + rolamentoX, ESPACO_TOPO + p.linha * altLinha, render.largura - sarjetaLarg, altLinha, corFundoDe(p));
+        }
         // === texto ===
         if(tokenizador != null) tokenizador.reiniciar();
         for(int i = primeiraLinha; i <= ultimaLinha; i++) {
@@ -174,6 +206,18 @@ public class VisaoEditor extends Editor {
                 render.defCorTexto(COR_TEXTO);
                 render.renderTexto(linhaStr, sarjetaLarg + ESPACO_ESQ, y);
             }
+        }
+        // === problemas (sublinhado) ===
+        for(Problema p : lista) {
+            if(p.linha < primeiraLinha || p.linha > ultimaLinha) continue;
+            final String linhaProb = buffer.linha(p.linha);
+            final int de = Math.min(p.colIni, linhaProb.length());
+            final int ate = Math.min(p.colFim, linhaProb.length());
+            if(ate <= de) continue;
+            final float xProb = sarjetaLarg + ESPACO_ESQ + render.larguraTexto(linhaProb.substring(0, de));
+            final float largProb = render.larguraTexto(linhaProb.substring(de, ate));
+            final float yProb = ESPACO_TOPO + p.linha * altLinha + altLinha - 3f;
+            desenharOnda(xProb, yProb, largProb, corDe(p));
         }
         // === cursor(oculto durante seleção ativa) ===
         if(cursorVisivel && !sel.ativa) {
@@ -192,7 +236,13 @@ public class VisaoEditor extends Editor {
             float xNum = sarjetaLarg - render.larguraTexto(num) - ESPACO_ESQ;
             render.renderTexto(num, xNum, y);
         }
+        for(Problema p : lista) {
+            if(p.linha < primeiraLinha || p.linha > ultimaLinha) continue;
+            final float yMarca = ESPACO_TOPO + p.linha * altLinha - rolamentoY;
+            render.renderRetangulo(0, yMarca, 5f, altLinha, corDe(p));
+        }
         desenharSugestoes(sarjetaLarg, altLinha, baseline);
+        desenharProblema(sarjetaLarg, altLinha, baseline);
         render.fimQuadro();
     }
 
@@ -372,6 +422,132 @@ public class VisaoEditor extends Editor {
         popVisivel = true;
     }
 
+    // a cada 500ms compara o texto com o da checagem anterior: só analisa quando parou de mudar
+    // a análise roda em outra thread com uma cópia do texto; se chegar outra no meio, a antiga é descartada
+    public void atualizarProblemas() {
+        if(detector == null) return;
+        final long agora = System.currentTimeMillis();
+        if(agora - ultimoCheque < INTERVALO_DETECCAO) return;
+        ultimoCheque = agora;
+
+        final String texto = buffer.texto();
+        if(!texto.equals(textoVisto)) {
+            textoVisto = texto;
+            return;
+        }
+        if(texto.equals(textoAnalisado)) return;
+        textoAnalisado = texto;
+
+        final int minha = ++geracao;
+        final Detector det = detector;
+        if(analise == null) analise = Executors.newSingleThreadExecutor();
+        analise.execute(new Runnable() {
+				@Override
+				public void run() {
+					try {
+						final List<Problema> r = det.analisar(texto);
+						if(minha == geracao) problemas = r;
+					} catch(RuntimeException e) {
+						System.out.println("[ERRO]: no detector: " + e);
+					}
+				}
+			});
+    }
+
+    public int corDe(Problema p) {
+        return p.gravidade == Problema.ERRO ? COR_ERRO : COR_AVISO;
+    }
+
+    public int corFundoDe(Problema p) {
+        return p.gravidade == Problema.ERRO ? COR_FUNDO_ERRO : COR_FUNDO_AVISO;
+    }
+
+    // sublinhado em zigue-zague de 3px
+    public void desenharOnda(float x, float y, float larg, int cor) {
+        final float passo = 3f;
+        boolean alto = false;
+        for(float dx = 0f; dx < larg; dx += passo) {
+            render.renderRetangulo(x + dx, alto ? y - 2f : y, Math.min(passo, larg - dx), 3f, cor);
+            alto = !alto;
+        }
+    }
+
+    public Problema problemaNoCursor() {
+        final int l = cursor.linha();
+        final int c = cursor.coluna();
+        for(Problema p : problemas) {
+            if(p.linha == l && c >= p.colIni && c <= p.colFim) return p;
+        }
+        return null;
+    }
+
+    // quebra nos espaços; palavra maior que a tela é cortada por caractere
+    public List<String> quebrar(String texto, float max) {
+        final List<String> r = new ArrayList<String>();
+        final StringBuilder atual = new StringBuilder();
+        for(String palavra : texto.split(" ")) {
+            final String tenta = atual.length() == 0 ? palavra : atual + " " + palavra;
+            if(render.larguraTexto(tenta) <= max) {
+                atual.setLength(0);
+                atual.append(tenta);
+                continue;
+            }
+            if(atual.length() > 0) {
+                r.add(atual.toString());
+                atual.setLength(0);
+            }
+            String resto = palavra;
+            while(render.larguraTexto(resto) > max && resto.length() > 1) {
+                int n = 1;
+                while(n < resto.length() && render.larguraTexto(resto.substring(0, n + 1)) <= max) n++;
+                r.add(resto.substring(0, n));
+                resto = resto.substring(n);
+            }
+            atual.append(resto);
+        }
+        if(atual.length() > 0 || r.isEmpty()) r.add(atual.toString());
+        return r;
+    }
+
+    // com o cursor em cima de um problema mostra a mensagem (se o popup de sugestões não estiver aberto)
+    // mensagem comprida quebra em várias linhas dentro da largura da tela
+    public void desenharProblema(float sarjetaLarg, float altLinha, float baseline) {
+        if(popVisivel || entrada.selecao().ativa) return;
+        final Problema p = problemaNoCursor();
+        if(p == null) return;
+        final float yLinha = ESPACO_TOPO + p.linha * altLinha - rolamentoY;
+        if(yLinha + altLinha < 0f || yLinha > render.altura) return;
+
+        final float folga = altLinha * 0.5f;
+        final float max = render.largura - folga * 2f;
+        if(!p.mensagem.equals(msgQuebrada) || max != largQuebrada) {
+            msgQuebrada = p.mensagem;
+            largQuebrada = max;
+            linhasQuebradas = quebrar(p.mensagem, max);
+        }
+        final List<String> partes = linhasQuebradas;
+        float maior = 0f;
+        for(String s : partes) maior = Math.max(maior, render.larguraTexto(s));
+        final float larg = Math.min(maior + folga * 2f, render.largura);
+        final float alt = altLinha * partes.size() + folga;
+        final String conteudo = buffer.linha(p.linha);
+        final int col = Math.min(p.colIni, conteudo.length());
+        float x = sarjetaLarg + ESPACO_ESQ + render.larguraTexto(conteudo.substring(0, col)) - rolamentoX;
+        if(x + larg > render.largura) x = render.largura - larg;
+        if(x < 0f) x = 0f;
+        float y = yLinha + altLinha;
+        if(y + alt > render.altura && yLinha - alt >= 0f) y = yLinha - alt;
+
+        render.renderRetangulo(x, y, larg, alt, COR_POPUP_FUNDO);
+        render.addRecorte(x, y, larg, alt);
+        render.defCorTexto(corDe(p));
+        for(int i = 0; i < partes.size(); i++) {
+            render.renderTexto(partes.get(i), x + folga, y + folga / 2f + baseline + i * altLinha);
+        }
+        render.subRecorte();
+        render.renderRetanguloContorno(x, y, larg, alt, COR_POPUP_BORDA, 2f);
+    }
+
     public void defTexto(String texto) {
         buffer.defTexto(texto);
         cursor.def(0, 0);
@@ -379,6 +555,9 @@ public class VisaoEditor extends Editor {
         rolamentoX = 0f;
         totalSugestoes = 0;
         linhaChave = -1;
+        problemas = new ArrayList<Problema>();
+        textoAnalisado = null;
+        geracao++;
     }
 
     @Override
@@ -393,6 +572,7 @@ public class VisaoEditor extends Editor {
 
     @Override
     public void liberar() {
+        if(analise != null) analise.shutdownNow();
         render.liberar();
     }
 }

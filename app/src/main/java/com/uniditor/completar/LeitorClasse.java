@@ -16,8 +16,8 @@ public class LeitorClasse {
         final String[] textos = new String[n];
         final int[] nomeClasse = new int[n];
         for(int i = 1; i < n; i++) {
-            final int tag = in.readUnsignedByte();
-            switch(tag) {
+            final int marca = in.readUnsignedByte();
+            switch(marca) {
                 case 1:
                     textos[i] = in.readUTF();
                     break;
@@ -52,7 +52,7 @@ public class LeitorClasse {
                     in.readUnsignedShort();
                     break;
                 default:
-                    throw new IOException("tag desconhecida: " + tag);
+                    throw new IOException("marca desconhecida: " + marca);
             }
         }
         final InfoClasse info = new InfoClasse();
@@ -74,7 +74,7 @@ public class LeitorClasse {
         final int n = in.readUnsignedShort();
         final InfoClasse.Membro[] r = new InfoClasse.Membro[n];
         for(int i = 0; i < n; i++) {
-            final int flags = in.readUnsignedShort();
+            final int marcas = in.readUnsignedShort();
             final String nome = textos[in.readUnsignedShort()];
             final String descritor = textos[in.readUnsignedShort()];
             boolean obsoleto = false;
@@ -85,7 +85,7 @@ public class LeitorClasse {
                 if("Deprecated".equals(nomeAtributo)) obsoleto = true;
                 pular(in, tam);
             }
-            r[i] = new InfoClasse.Membro(nome, descritor, flags, obsoleto);
+            r[i] = new InfoClasse.Membro(nome, descritor, marcas, obsoleto);
         }
         return r;
     }
