@@ -1,0 +1,21 @@
+java = "fonte/"
+
+versaoJava = "1.7"
+versaoAlvo = "1.7"
+
+android = {
+	pacote = "$2",
+	versaoCodigo = 1,
+	versaoNome = "0.0.1",
+	sdkMinimo = "21",
+	sdkAlvo = "29",
+	res = "res/",
+	androidManifest = "AndroidManifest.xml",
+	
+	assinar = {
+		chave = "../teste.p12",
+		senha = "123456",
+		dono = "Teste",
+		nome = "teste"
+	}
+}

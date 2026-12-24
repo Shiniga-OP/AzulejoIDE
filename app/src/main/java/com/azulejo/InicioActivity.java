@@ -33,6 +33,8 @@ import android.view.Gravity;
 import com.azulejo.gerenciador.GerenciadorArquivos;
 import com.uniditor.editores.VisaoEditor;
 import com.uniditor.sintaxe.TokenizadorJava;
+import com.uniditor.sintaxe.TokenizadorXml;
+import com.uniditor.sintaxe.TokenizadorAuto;
 import com.uniditor.Util;
 import java.io.File;
 import java.util.ArrayList;
@@ -46,6 +48,10 @@ public class InicioActivity extends Activity {
 	public static String raiz;
 	public VisaoEditor visaoEditor;
 	public DetectorEcj detectorEcj;
+	public CompletadorJars completadorJars;
+	public TokenizadorJava tokJava;
+	public final TokenizadorXml tokXml = new TokenizadorXml();
+	public final TokenizadorAuto tokAuto = new TokenizadorAuto();
 	public GerenciadorArquivos gerenciador;
 	public FrameLayout tela;
 	public View editor;
@@ -54,6 +60,7 @@ public class InicioActivity extends Activity {
 	public String lambdasJar;
 	public static File moduloAtual; // pasta com o modulo.auto aberto no momento(null = nenhum ainda)
 	public Botao abrirProjeto;
+	public Botao criarProjeto;
 
     @Override
     protected void onCreate(Bundle s) {
@@ -70,7 +77,7 @@ public class InicioActivity extends Activity {
 		androidJar = raiz + "/android.jar";
 		lambdasJar = null; // raiz + "/core-lambda-stubs.jar";
 
-		final TokenizadorJava tokJava = new TokenizadorJava();
+		tokJava = new TokenizadorJava();
 
 		visaoEditor = new VisaoEditor(
 			new Canvas(
@@ -79,7 +86,7 @@ public class InicioActivity extends Activity {
 			), // renderizador
 			tokJava // regras de sintaxe
 		);
-		final CompletadorJars completadorJars = new CompletadorJars(new CompletadorPalavras(tokJava.PALAVRAS_CHAVE, tokJava.TIPOS));
+		completadorJars = new CompletadorJars(new CompletadorPalavras(tokJava.PALAVRAS_CHAVE, tokJava.TIPOS));
 		visaoEditor.completador = completadorJars;
 		detectorEcj = new DetectorEcj();
 		visaoEditor.detector = detectorEcj;
@@ -123,6 +130,22 @@ public class InicioActivity extends Activity {
 				}
 			});
 		gerenciador.addView(abrirProjeto, new LinearLayout.LayoutParams(-1, -2));
+
+		final CriadorProjeto criador = new CriadorProjeto(this, new CriadorProjeto.Ouvinte() {
+				@Override
+				public void aoCriar(File projeto) {
+					gerenciador.abrirPasta(projeto);
+					Toast.makeText(InicioActivity.this, "Projeto criado: " + projeto.getName(), Toast.LENGTH_SHORT).show();
+				}
+			});
+		criarProjeto = new Botao(this, "Criar projeto");
+		criarProjeto.setOnClickListener(new View.OnClickListener() {
+				@Override
+				public void onClick(View v) {
+					criador.abrir(gerenciador.atual != null ? gerenciador.atual : new File(raiz));
+				}
+			});
+		gerenciador.addView(criarProjeto, new LinearLayout.LayoutParams(-1, -2));
 
 		gerenciador.defOuvinte(new GerenciadorArquivos.Ouvinte() {
 				@Override
@@ -189,6 +212,8 @@ public class InicioActivity extends Activity {
 				compilar.invalidate();
 				abrirProjeto.requestLayout();
 				abrirProjeto.invalidate();
+				criarProjeto.requestLayout();
+				criarProjeto.invalidate();
 				final int lugar = Tema.embaixo ? 1 : 0;
 				if(raizTela.indexOfChild(barra) >= 0 && raizTela.indexOfChild(barra) != lugar) {
 					raizTela.removeView(barra);
@@ -305,7 +330,6 @@ public class InicioActivity extends Activity {
 			final String jni = biblis.posTexto("jni");
 			if(jni != null) projeto.nativas = Biblis.nativas(modulo + jni);
 		}
-
 		Aapt2 aapt2 = new Aapt2(getApplicationInfo().nativeLibraryDir + "/libaapt2.so");
 		Processo processo = new Processo(projeto);
 		final File apk = new File(modulo + "app.apk");
@@ -369,8 +393,21 @@ public class InicioActivity extends Activity {
 
 		arquivoAberto = arquivo;
 		visaoEditor.entrada.limparSelecao();
+		aplicarSintaxe(arquivo);
 		visaoEditor.defTexto(texto);
 		mostrar(editor);
+	}
+
+	// liga os recursos do editor conforme o sufixo do arquivo
+	public void aplicarSintaxe(File arquivo) {
+		final String nome = arquivo.getName();
+		final boolean java = nome.endsWith(".java");
+		visaoEditor.completador = java ? completadorJars : null;
+		visaoEditor.detector = java ? detectorEcj : null;
+		if(java) visaoEditor.tokenizador = tokJava;
+		else if(nome.endsWith(".xml")) visaoEditor.tokenizador = tokXml;
+		else if(nome.endsWith(".auto")) visaoEditor.tokenizador = tokAuto;
+		else visaoEditor.tokenizador = null;
 	}
 
 	// se o arquivo aberto foi excluido(ou está dentro da pasta excluida), solta ele pra o Salvar não recriar

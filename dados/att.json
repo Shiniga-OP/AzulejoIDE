@@ -3,7 +3,7 @@
     "arquiteturas": ["arm64-v8a", "armeabi-v7a"],
     "apk": {
         "url": "https://github.com/Shiniga-OP/AzulejoIDE/releases/download/0.0.1/azulejo.apk",
-        "sha256": "e3d97ed49badfce5e22ff7cc335c891470445f56e1e24cd9c564dd8223248646"
+        "sha256": "0e19bed8df070ab6026968d3a04bed4a7bae93924cdaf5bc00ea1e5d5b1fe4f1"
     },
     "androidJar": {
         "url": "https://github.com/Shiniga-OP/AzulejoIDE/releases/download/dados/android.jar",

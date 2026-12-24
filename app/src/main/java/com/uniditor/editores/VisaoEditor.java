@@ -195,7 +195,14 @@ public class VisaoEditor extends Editor {
             render.renderRetangulo(sarjetaLarg + rolamentoX, ESPACO_TOPO + p.linha * altLinha, render.largura - sarjetaLarg, altLinha, corFundoDe(p));
         }
         // === texto ===
-        if(tokenizador != null) tokenizador.reiniciar();
+        if(tokenizador != null) {
+            tokenizador.reiniciar();
+            // só as linhas com marca de comentário mudam o estado, o resto pode pular
+            for(int i = 0; i < primeiraLinha; i++) {
+                final String linha = buffer.linha(i);
+                if(mudaComentario(linha)) tokenizador.tokenizar(linha);
+            }
+        }
         for(int i = primeiraLinha; i <= ultimaLinha; i++) {
             float y = ESPACO_TOPO + i * altLinha + baseline;
             String linhaStr = buffer.linha(i);
@@ -244,6 +251,10 @@ public class VisaoEditor extends Editor {
         desenharSugestoes(sarjetaLarg, altLinha, baseline);
         desenharProblema(sarjetaLarg, altLinha, baseline);
         render.fimQuadro();
+    }
+
+    public boolean mudaComentario(String linha) {
+        return linha.contains("/*") || linha.contains("*/") || linha.contains("<!--") || linha.contains("-->");
     }
 
     public boolean eIdentificador(char c) {
