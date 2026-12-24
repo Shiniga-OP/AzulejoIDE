@@ -30,6 +30,7 @@ public class Processo {
 	public static final int ALINHA_PADRAO = 4;
 
 	public Projeto prj;
+	public Runnable aoTerminar; // chamado só quando o APK é assinado
 
 	public Processo(Projeto prj) {
 		this.prj = prj;
@@ -161,6 +162,7 @@ public class Processo {
 						System.out.println("SUCESSO! " + base + "\n");
 						Assinador.assinarV2(base, prj.raiz + "app.apk", prj.chave.caminho, prj.chave.senha);
 						System.out.println("SUCESSO! " + projeto + "app.apk\n");
+						if(aoTerminar != null) aoTerminar.run();
 					} catch(Throwable e) {
 						System.out.println("ERRO GRAVE:\n" + e + "\n");
 					}

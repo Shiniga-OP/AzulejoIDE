@@ -2,6 +2,8 @@
 <manifest
     xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.azulejo">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:allowBackup="true"
         android:extractNativeLibs="true"
@@ -22,6 +24,11 @@
 		<activity
 			android:name=".debug.Crash$CrashActivity"
 			android:process=":crash"/>
+		<provider
+			android:name=".ProvedorApk"
+			android:authorities="com.azulejo.apk"
+			android:exported="false"
+			android:grantUriPermissions="true"/>
         <meta-data
             android:name="android.max_aspect"
             android:value="4.0"/>

@@ -10,11 +10,12 @@ import com.azulejo.util.ArquivosUtil;
 import com.auto.ArquivoAuto;
 import com.auto.No;
 import android.app.Activity;
+import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
-import android.graphics.Color;
+import android.net.Uri;
 import android.text.InputType;
 import android.view.View;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -23,6 +24,12 @@ import android.widget.ScrollView;
 import com.android.graficos.Canvas;
 import com.android.EditorAndroidCanvas;
 import com.azulejo.debug.Logs;
+import com.azulejo.tema.Botao;
+import com.azulejo.tema.TelaTemas;
+import com.azulejo.tema.Tema;
+import com.azulejo.tema.Relevo;
+import android.graphics.Typeface;
+import android.view.Gravity;
 import com.azulejo.gerenciador.GerenciadorArquivos;
 import com.uniditor.editores.VisaoEditor;
 import com.uniditor.sintaxe.TokenizadorJava;
@@ -46,11 +53,12 @@ public class InicioActivity extends Activity {
 	public String androidJar;
 	public String lambdasJar;
 	public static File moduloAtual; // pasta com o modulo.auto aberto no momento(null = nenhum ainda)
-	public Button abrirProjeto;
+	public Botao abrirProjeto;
 
     @Override
     protected void onCreate(Bundle s) {
         super.onCreate(s);
+		Tema.carregar(this);
 
 		// getExternalMediaDirs() pode vir vazio ou com null em alguns aparelhos
 		File[] midias = getExternalMediaDirs();
@@ -75,15 +83,16 @@ public class InicioActivity extends Activity {
 		visaoEditor.completador = completadorJars;
 		detectorEcj = new DetectorEcj();
 		visaoEditor.detector = detectorEcj;
-		new Thread(new Runnable() {
-				@Override
-				public void run() {
-					final List<File> jars = new ArrayList<File>();
-					jars.add(new File(androidJar));
-					completadorJars.indice = new IndiceJars(jars);
-					detectorEcj.analisador = new AnalisadorEcj(jars, "1.7");
-				}
-			}).start();
+		final Runnable carregarJars = new Runnable() {
+			@Override
+			public void run() {
+				final List<File> jars = new ArrayList<File>();
+				jars.add(new File(androidJar));
+				completadorJars.indice = new IndiceJars(jars);
+				detectorEcj.analisador = new AnalisadorEcj(moduloAtual == null ? jars : jarsDoModulo(), "1.7");
+			}
+		};
+		new Thread(carregarJars).start();
 		editor = new EditorAndroidCanvas(this, visaoEditor);
 
 		visaoEditor.render.defFonte(
@@ -94,8 +103,7 @@ public class InicioActivity extends Activity {
 		ArquivosUtil.carregarPreferencias();
 		if(gerenciador.atual != null) gerenciador.abrirPasta(gerenciador.atual);
 
-		abrirProjeto = new Button(this);
-		abrirProjeto.setText("Abrir projeto");
+		abrirProjeto = new Botao(this, "Abrir projeto");
 		abrirProjeto.setVisibility(View.GONE);
 		abrirProjeto.setOnClickListener(new View.OnClickListener() {
 				@Override
@@ -138,8 +146,7 @@ public class InicioActivity extends Activity {
 					else abrirProjeto.setVisibility(View.GONE);
 				}
 			});
-		Button compilar = new Button(this);
-		compilar.setText("Compilar");
+		final Botao compilar = new Botao(this, "Compilar");
 		compilar.setOnClickListener(new View.OnClickListener() {
 				@Override
 				public void onClick(View v) {
@@ -147,12 +154,19 @@ public class InicioActivity extends Activity {
 					compilarModulo();
 				}
 			});
-		EditText texto = new EditText(this);
-		texto.setBackgroundColor(Color.WHITE);
-		texto.setTextColor(Color.BLACK);
+		final EditText texto = new EditText(this);
 		texto.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
 
-		ScrollView div = new ScrollView(this);
+		// só leitura, mas ainda dá pra selecionar e copiar
+		texto.setKeyListener(null);
+		texto.setTextIsSelectable(true);
+		texto.setTypeface(Typeface.MONOSPACE);
+		texto.setTextSize(12);
+		texto.setGravity(Gravity.TOP);
+		texto.setBackground(null);
+
+		final ScrollView div = new ScrollView(this);
+		div.setFillViewport(true);
 		div.addView(texto, new ScrollView.LayoutParams(-1, -2));
 
 		LinearLayout painelLogs = new LinearLayout(this);
@@ -165,17 +179,42 @@ public class InicioActivity extends Activity {
 		tela.addView(gerenciador);
 		tela.addView(editor);
 		tela.addView(painelLogs);
+		final LinearLayout barra = new LinearLayout(this);
+		final LinearLayout raizTela = new LinearLayout(this);
+		final Runnable aplicarTema = new Runnable() {
+			@Override
+			public void run() {
+				div.setBackground(new Relevo(getResources().getDisplayMetrics().density));
+				compilar.requestLayout();
+				compilar.invalidate();
+				abrirProjeto.requestLayout();
+				abrirProjeto.invalidate();
+				final int lugar = Tema.embaixo ? 1 : 0;
+				if(raizTela.indexOfChild(barra) >= 0 && raizTela.indexOfChild(barra) != lugar) {
+					raizTela.removeView(barra);
+					raizTela.addView(barra, lugar);
+				}
+				texto.setTextColor(Tema.cores[Tema.TEXTO]);
+				gerenciador.aplicarTema();
+				tela.setBackgroundColor(Tema.cores[Tema.FUNDO]);
+				for(int i = 0; i < barra.getChildCount(); i++) {
+					barra.getChildAt(i).requestLayout();
+					barra.getChildAt(i).invalidate();
+				}
+			}
+		};
+		final TelaTemas temas = new TelaTemas(this, new File(raiz, "temas"), aplicarTema);
+		tela.addView(temas);
 		mostrar(gerenciador);
 
-		LinearLayout barra = new LinearLayout(this);
 		barra.setOrientation(LinearLayout.HORIZONTAL);
-		barra.setBackgroundColor(0xFF333333);
 		barra.addView(aba("Arquivos", gerenciador), new LinearLayout.LayoutParams(0, -2, 1f));
 		barra.addView(aba("Editor", editor), new LinearLayout.LayoutParams(0, -2, 1f));
 		barra.addView(aba("Logs", painelLogs), new LinearLayout.LayoutParams(0, -2, 1f));
 
-		Button salvar = new Button(this);
-		salvar.setText("Salvar");
+		barra.addView(aba("Temas", temas), new LinearLayout.LayoutParams(0, -2, 1f));
+
+		Botao salvar = new Botao(this, "Salvar");
 		salvar.setOnClickListener(new View.OnClickListener() {
 				@Override
 				public void onClick(View v) {
@@ -184,11 +223,12 @@ public class InicioActivity extends Activity {
 			});
 		barra.addView(salvar, new LinearLayout.LayoutParams(0, -2, 1f));
 
-		LinearLayout raizTela = new LinearLayout(this);
 		raizTela.setOrientation(LinearLayout.VERTICAL);
-		raizTela.addView(tela, new LinearLayout.LayoutParams(-1, 0, 1f));
 		raizTela.addView(barra, new LinearLayout.LayoutParams(-1, -2));
+		raizTela.addView(tela, new LinearLayout.LayoutParams(-1, 0, 1f));
+		raizTela.setFitsSystemWindows(true);
 		setContentView(raizTela);
+		aplicarTema.run();
 
 		logs = new Logs(this);
 		// o Logs procurava R.id.logs e R.id.div, agora as views vêm daqui
@@ -197,15 +237,17 @@ public class InicioActivity extends Activity {
 
 		System.setOut(logs);
 		System.setErr(logs);
+
+		new Atualizador(this).verificar(carregarJars);
     }
 
-	public Button aba(String titulo, final View alvo) {
-		Button botao = new Button(this);
-		botao.setText(titulo);
+	public Botao aba(String titulo, final View alvo) {
+		Botao botao = new Botao(this, titulo);
 		botao.setOnClickListener(new View.OnClickListener() {
 				@Override
 				public void onClick(View v) {
 					mostrar(alvo);
+					if(alvo == gerenciador) gerenciador.atualizar();
 				}
 			});
 		return botao;
@@ -266,7 +308,29 @@ public class InicioActivity extends Activity {
 
 		Aapt2 aapt2 = new Aapt2(getApplicationInfo().nativeLibraryDir + "/libaapt2.so");
 		Processo processo = new Processo(projeto);
+		final File apk = new File(modulo + "app.apk");
+		processo.aoTerminar = new Runnable() {
+			@Override
+			public void run() {
+				instalar(apk);
+			}
+		};
 		processo.compilarAPK(androidJar, lambdasJar, aapt2);
+	}
+
+	// abre o instalador do sistema com o APK
+	public void instalar(File apk) {
+		try {
+			ProvedorApk.apk = apk;
+			// antes do Android 7 o instalador só aceita file://
+			final Uri uri = Build.VERSION.SDK_INT >= 24 ? ProvedorApk.URI : Uri.fromFile(apk);
+			final Intent i = new Intent(Intent.ACTION_VIEW);
+			i.setDataAndType(uri, "application/vnd.android.package-archive");
+			i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			startActivity(i);
+		} catch(Exception e) {
+			System.out.println("ERRO ao instalar: " + e + "\n");
+		}
 	}
 
 	// aceita um texto ou uma lista de textos

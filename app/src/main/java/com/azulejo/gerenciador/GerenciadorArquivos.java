@@ -16,6 +16,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import com.azulejo.util.ArquivosUtil;
+import com.azulejo.tema.Tema;
+import com.azulejo.tema.Relevo;
+import com.azulejo.tema.Botao;
 
 public class GerenciadorArquivos extends LinearLayout {
 	public interface Ouvinte {
@@ -25,9 +28,10 @@ public class GerenciadorArquivos extends LinearLayout {
 	}
 
 	public final TextView caminho;
-	public final TextView novo;
+	public final Botao novo;
 	public final ListView lista;
 	public final ListaAdapter adapter;
+	public final TextView estado;
 
 	public File raiz;
 	public static File atual;
@@ -53,12 +57,7 @@ public class GerenciadorArquivos extends LinearLayout {
 					subir();
 				}
 			});
-		novo = new TextView(contexto);
-		novo.setText("+");
-		novo.setTextColor(0xFF9CDCFE);
-		novo.setTextSize(22);
-		novo.setGravity(Gravity.CENTER);
-		novo.setBackgroundColor(0xFF333333);
+		novo = new Botao(contexto, "+");
 		novo.setOnClickListener(new View.OnClickListener() {
 				@Override
 				public void onClick(View v) {
@@ -90,6 +89,9 @@ public class GerenciadorArquivos extends LinearLayout {
 				}
 			});
 
+		estado = new TextView(contexto);
+		estado.setPadding(adapter.dp(8), adapter.dp(4), adapter.dp(8), adapter.dp(4));
+
 		LinearLayout barra = new LinearLayout(contexto);
 		barra.setOrientation(HORIZONTAL);
 		barra.addView(caminho, new LayoutParams(0, -1, 1f));
@@ -97,6 +99,19 @@ public class GerenciadorArquivos extends LinearLayout {
 
 		addView(barra, new LayoutParams(-1, adapter.dp(40)));
 		addView(lista, new LayoutParams(-1, 0, 1f));
+		addView(estado, new LayoutParams(-1, -2));
+	}
+
+	public void aplicarTema() {
+		setBackgroundColor(Tema.cores[Tema.FUNDO]);
+		caminho.setBackground(new Relevo(adapter.densidade));
+		lista.setBackground(new Relevo(adapter.densidade));
+		lista.setPadding(adapter.dp(2), adapter.dp(2), adapter.dp(2), adapter.dp(2));
+		estado.setTextColor(Tema.cores[Tema.TEXTO]);
+		caminho.setTextColor(Tema.cores[Tema.TEXTO]);
+		novo.requestLayout();
+		novo.invalidate();
+		adapter.notifyDataSetChanged();
 	}
 
 	public void defRaiz(File raiz) {
@@ -112,6 +127,7 @@ public class GerenciadorArquivos extends LinearLayout {
 		atual = pasta;
 		adapter.listar(pasta);
 		lista.setSelection(0);
+		contar();
 		caminho.setText(nomeRelativo(pasta));
 
 		if(ouvinte != null) ouvinte.aoNavegar(pasta);
@@ -132,6 +148,11 @@ public class GerenciadorArquivos extends LinearLayout {
 	// recarrega a pasta atual depois de criar ou excluir
 	public void atualizar() {
 		adapter.listar(atual);
+		contar();
+	}
+
+	private void contar() {
+		estado.setText("Itens: " + adapter.getCount());
 	}
 
 	// pergunta o nome e se é arquivo ou pasta

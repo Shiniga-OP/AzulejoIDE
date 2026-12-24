@@ -18,7 +18,6 @@ import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
 import org.eclipse.jdt.internal.compiler.env.ICompilationUnit;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
-
 /*
  * analisa um arquivo .java inteiro com o ECJ, sem gerar classes, e devolve os problemas
  * não conhece o editor: quem usa converte os Achado pro que precisar
