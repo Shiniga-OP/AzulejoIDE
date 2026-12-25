@@ -2,6 +2,7 @@ package com.auto.ambiente;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.Comparator;
 
 public class Ambiente {
     public static String obterRaizSdk() {
@@ -23,8 +24,28 @@ public class Ambiente {
         if(filhos == null || filhos.length == 0) {
             throw new IllegalStateException("Nada encontrado em: " + pai.getAbsolutePath());
         }
-        Arrays.sort(filhos);
+        Arrays.sort(filhos, new Comparator<File>() {
+				@Override
+				public int compare(File a, File b) {
+					return compararVersoes(a.getName(), b.getName());
+				}
+			});
         return filhos[filhos.length - 1];
+    }
+
+    // compara os numeros dos nomes como numeros: android-9 vem antes de android-34
+    static int compararVersoes(String a, String b) {
+        final String[] x = a.replaceAll("-rc\\d+", "").split("\\D+");
+        final String[] y = b.replaceAll("-rc\\d+", "").split("\\D+");
+        for(int i = 0; i < Math.max(x.length, y.length); i++) {
+            final int n = i < x.length && !x[i].isEmpty() ? Integer.parseInt(x[i]) : 0;
+            final int m = i < y.length && !y[i].isEmpty() ? Integer.parseInt(y[i]) : 0;
+            if(n != m) return n < m ? -1 : 1;
+        }
+        // mesma versao: a candidata (rc) vem antes da final
+        final boolean rcA = a.contains("rc");
+        if(rcA != b.contains("rc")) return rcA ? -1 : 1;
+        return a.compareTo(b);
     }
 
     public static String obterAndroidJar() {

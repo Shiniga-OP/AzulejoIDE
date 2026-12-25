@@ -12,12 +12,12 @@ import java.util.List;
  * - ABRE: {
  * - FECHA: }
  * - VIRGULA: ,
-*/
+ */
 public class Tokenizador {
 	public static enum TipoToken {
 		PALAVRA, TEXTO, NUMERO,
 		IGUAL, ABRE, FECHA, VIRGULA
-	}
+		}
 
 	public static class Token {
 		public TipoToken tipo;
@@ -83,6 +83,7 @@ public class Tokenizador {
 
 		final StringBuilder sb = new StringBuilder();
 		while(!fimDoArquivo() && atual() != '"') {
+			if(atual() == '\n') linha++;
 			sb.append(atual());
 			avancar();
 		}
