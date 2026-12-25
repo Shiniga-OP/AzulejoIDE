@@ -49,6 +49,9 @@ public class InicioActivity extends Activity {
 	public VisaoEditor visaoEditor;
 	public DetectorEcj detectorEcj;
 	public CompletadorJars completadorJars;
+	public List<File> jarsIndexados;
+	public List<File> jarsAnalisados;
+	public List<File> fontesAnalisadas;
 	public TokenizadorJava tokJava;
 	public final TokenizadorXml tokXml = new TokenizadorXml();
 	public final TokenizadorAuto tokAuto = new TokenizadorAuto();
@@ -62,9 +65,9 @@ public class InicioActivity extends Activity {
 	public Botao abrirProjeto;
 	public Botao criarProjeto;
 
-    @Override
-    protected void onCreate(Bundle s) {
-        super.onCreate(s);
+	@Override
+	protected void onCreate(Bundle s) {
+		super.onCreate(s);
 		Tema.carregar(this);
 
 		// getExternalMediaDirs() pode vir vazio ou com null em alguns aparelhos
@@ -93,10 +96,8 @@ public class InicioActivity extends Activity {
 		final Runnable carregarJars = new Runnable() {
 			@Override
 			public void run() {
-				final List<File> jars = new ArrayList<File>();
-				jars.add(new File(androidJar));
-				completadorJars.indice = new IndiceJars(jars);
-				detectorEcj.analisador = new AnalisadorEcj(moduloAtual == null ? jars : jarsDoModulo(), "1.7");
+				indexarJars(true); // o android.jar pode ter acabado de chegar
+				prepararDetector(true);
 			}
 		};
 		new Thread(carregarJars).start();
@@ -119,14 +120,8 @@ public class InicioActivity extends Activity {
 					abrirProjeto.setVisibility(View.GONE);
 					Toast.makeText(InicioActivity.this, "Projeto aberto: " + moduloAtual.getName(), Toast.LENGTH_SHORT).show();
 
-					// o analisador passa a enxergar também os jars do módulo
-					final List<File> jarsModulo = jarsDoModulo();
-					new Thread(new Runnable() {
-							@Override
-							public void run() {
-								detectorEcj.analisador = new AnalisadorEcj(jarsModulo, "1.7");
-							}
-						}).start();
+					jarsAnalisados = null; // o modulo.auto pode ter mudado: refaz o analisador
+					prepararCompletar();
 				}
 			});
 		gerenciador.addView(abrirProjeto, new LinearLayout.LayoutParams(-1, -2));
@@ -264,7 +259,7 @@ public class InicioActivity extends Activity {
 		System.setErr(logs);
 
 		new Atualizador(this).verificar(carregarJars);
-    }
+	}
 
 	public Botao aba(String titulo, final View alvo) {
 		Botao botao = new Botao(this, titulo);
@@ -278,14 +273,131 @@ public class InicioActivity extends Activity {
 		return botao;
 	}
 
+	// a pasta com modulo.auto mais próxima do arquivo aberto; sem arquivo, o projeto aberto
+	public File moduloDoArquivo() {
+		File pasta = arquivoAberto == null ? null : arquivoAberto.getParentFile();
+		while(pasta != null) {
+			if(ArquivoAuto.temModulo(pasta)) return pasta;
+			pasta = pasta.getParentFile();
+		}
+		return moduloAtual;
+	}
+
+	// a pasta onde começam os pacotes do arquivo aberto: ".../java/com/x/A.java" -> ".../java"
+	public File raizDoPacote() {
+		if(arquivoAberto == null || !arquivoAberto.getName().endsWith(".java")) return null;
+		final String texto = ArquivosUtil.ler(arquivoAberto);
+		if(texto == null) return null;
+		File pasta = arquivoAberto.getParentFile();
+		for(String linha : texto.split("\n")) {
+			if(!linha.startsWith("package ")) continue;
+			final int fim = linha.indexOf(';');
+			if(fim < 0) break;
+			final String[] partes = linha.substring(8, fim).trim().split("\\.");
+			for(int i = partes.length - 1; i >= 0 && pasta != null; i--) {
+				if(!pasta.getName().equals(partes[i])) return arquivoAberto.getParentFile();
+				pasta = pasta.getParentFile();
+			}
+			break;
+		}
+		return pasta;
+	}
+
+	// diz ao completador onde estão os .java e os .jar, mesmo sem tocar em "Abrir projeto"
+	public void prepararCompletar() {
+		final List<File> fontes = new ArrayList<File>();
+		final File modulo = moduloDoArquivo();
+		if(modulo != null) {
+			try {
+				fontes.addAll(fontesDoModulo(modulo));
+			} catch(RuntimeException e) {
+				System.out.println("[ERRO]: modulo.auto: " + e);
+			}
+		}
+		final File raizPacote = raizDoPacote();
+		if(raizPacote != null && !fontes.contains(raizPacote)) fontes.add(raizPacote);
+		completadorJars.fontes = fontes;
+		indexarJars(false);
+		prepararDetector(false);
+	}
+
+	// o detector usa os mesmos jars e pastas do completar, e só é refeito quando mudam
+	public void prepararDetector(boolean forcar) {
+		final List<File> jars;
+		final List<File> fontes;
+		synchronized(this) {
+			jars = jarsIndexados;
+			fontes = completadorJars.fontes;
+			if(!forcar && jars.equals(jarsAnalisados) && fontes.equals(fontesAnalisadas)) return;
+			jarsAnalisados = jars;
+			fontesAnalisadas = fontes;
+		}
+		new Thread(new Runnable() {
+				@Override
+				public void run() {
+					final AnalisadorEcj novo = new AnalisadorEcj(jars, fontes, "1.7");
+					synchronized(InicioActivity.this) {
+						if(jars == jarsAnalisados && fontes == fontesAnalisadas) detectorEcj.analisador = novo;
+					}
+				}
+			}).start();
+	}
+
+	// refaz o índice só quando a lista de jars muda
+	public void indexarJars(boolean forcar) {
+		List<File> lista;
+		final File modulo = moduloDoArquivo();
+		try {
+			lista = modulo == null ? null : jarsDoModulo(modulo);
+		} catch(RuntimeException e) {
+			System.out.println("[ERRO]: modulo.auto: " + e);
+			lista = null;
+		}
+		if(lista == null) {
+			lista = new ArrayList<File>();
+			lista.add(new File(androidJar));
+		}
+		final List<File> jars = lista;
+		synchronized(this) {
+			if(!forcar && jars.equals(jarsIndexados)) return;
+			jarsIndexados = jars;
+		}
+		new Thread(new Runnable() {
+				@Override
+				public void run() {
+					final IndiceJars novo = new IndiceJars(jars);
+					synchronized(InicioActivity.this) {
+						// se pediram outra lista enquanto indexava, este já não vale
+						if(jars == jarsIndexados) completadorJars.indice = novo;
+					}
+				}
+			}).start();
+	}
+
 	// android.jar + os jars que o modulo.auto do módulo aberto declara em biblis
 	public List<File> jarsDoModulo() {
+		return jarsDoModulo(moduloAtual);
+	}
+
+	public List<File> jarsDoModulo(File modulo) {
 		final List<File> r = new ArrayList<File>();
 		r.add(new File(androidJar));
-		final No biblis = ArquivoAuto.carregarModulo(moduloAtual).pos("biblis");
+		final No biblis = ArquivoAuto.carregarModulo(modulo).pos("biblis");
 		if(biblis != null) {
-			for(String padrao : textos(biblis.pos("jars"))) r.addAll(Biblis.jars(moduloAtual.getAbsolutePath() + "/" + padrao));
+			for(String padrao : textos(biblis.pos("jars"))) r.addAll(Biblis.jars(modulo.getAbsolutePath() + "/" + padrao));
 		}
+		return r;
+	}
+
+	// as pastas de código que o modulo.auto declara em java (vazia sem módulo aberto)
+	public List<File> fontesDoModulo() {
+		if(moduloAtual == null) return new ArrayList<File>();
+		return fontesDoModulo(moduloAtual);
+	}
+
+	public List<File> fontesDoModulo(File modulo) {
+		final List<File> r = new ArrayList<File>();
+		for(String f : textos(ArquivoAuto.carregarModulo(modulo).pos("java"))) r.add(new File(modulo, f));
 		return r;
 	}
 
@@ -395,6 +507,7 @@ public class InicioActivity extends Activity {
 		visaoEditor.entrada.limparSelecao();
 		aplicarSintaxe(arquivo);
 		visaoEditor.defTexto(texto);
+		if(arquivo.getName().endsWith(".java")) prepararCompletar();
 		mostrar(editor);
 	}
 

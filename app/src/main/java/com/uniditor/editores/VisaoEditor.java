@@ -312,16 +312,6 @@ public class VisaoEditor extends Editor {
         buffer.rm(linhaChave, colChave, prefixoChave.length());
         cursor.def(linhaChave, colChave);
         entrada.add(s.texto);
-        if(s.tipo == Sugestao.METODO) {
-            final String conteudo = buffer.linha(cursor.linha());
-            final int c = cursor.coluna();
-            // se já tem "(" logo depois não duplica
-            if(c >= conteudo.length() || conteudo.charAt(c) != '(') {
-                entrada.add("()");
-                // com parâmetros o cursor fica dentro dos parênteses
-                if(s.temParametros) cursor.def(cursor.linha(), cursor.coluna() - 1);
-            }
-        }
         if(s.importar != null) adicionarImport(s.importar);
         // depois de aceitar não reabre o popup com palavras maiores
         suprimir = true;

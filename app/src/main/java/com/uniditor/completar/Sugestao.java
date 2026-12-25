@@ -6,7 +6,7 @@ public class Sugestao {
     public static final int METODO = 2;
     public static final int CAMPO = 3;
 
-    public final String texto; // o que é inserido(metodo ganha "()" na hora de aceitar)
+    public final String texto; // o que é inserido
     public final int tipo;
     public final String detalhe; // mostrado em cinza ao lado (pacote, assinatura...), pode ser null
     public final String importar; // nome completo pra inserir em "import", null = não precisa

@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 /*
- * índice das classes de uma lista de jars (android.jar, bibliotecas do projeto)
+ * índice das classes de uma lista de jars (android.jar, bibliotecas do projeto) e dos .java do projeto
  * o construtor só lista os nomes (rápido, rodar numa thread); cada .class só é lido
  * quando alguém pede os membros dele, e fica em cache
  * depois de pronto, várias threads podem consultar (editor e detector): origem e porSimples
@@ -42,6 +42,8 @@ public class IndiceJars {
     public final TreeMap<String, List<String>> porSimples = new TreeMap<String, List<String>>(); // simples em minúsculo -> internos
     public final ConcurrentMap<String, InfoClasse> cache = new ConcurrentHashMap<String, InfoClasse>();
     public final Set<String> falhas = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+
+    public final IndiceFontes projeto = new IndiceFontes(this);
 
     public IndiceJars(List<File> jars) {
         for(File jar : jars) {
@@ -83,7 +85,18 @@ public class IndiceJars {
     }
 
     public boolean contem(String interno) {
-        return origem.containsKey(interno);
+        return origem.containsKey(interno) || projeto.contem(interno);
+    }
+
+    // "android.view.View.OnClickListener" -> "android/view/View$OnClickListener", ou null se não existe
+    public String internoDeNome(String nome) {
+        String tentativa = nome.replace('.', '/');
+        while(true) {
+            if(contem(tentativa)) return tentativa;
+            final int p = tentativa.lastIndexOf('/');
+            if(p < 0) return null;
+            tentativa = tentativa.substring(0, p) + "$" + tentativa.substring(p + 1);
+        }
     }
 
     // classes com esse nome simples exato (pode ter em vários pacotes)
@@ -117,10 +130,17 @@ public class IndiceJars {
             final String resto = nome.substring(base.length());
             if(resto.indexOf('$') < 0) r.add(resto);
         }
+        for(String resto : projeto.aninhadas(interno)) {
+            if(!r.contains(resto)) r.add(resto);
+        }
         return r;
     }
 
     public InfoClasse info(String interno) {
+        // o código do projeto vem antes dos jars e não entra no cache: ele muda
+        final InfoClasse doProjeto = projeto.info(interno);
+        if(doProjeto != null) return doProjeto;
+
         final InfoClasse guardada = cache.get(interno);
         if(guardada != null) return guardada;
         if(falhas.contains(interno)) return null;
@@ -205,26 +225,45 @@ public class IndiceJars {
 
     // herdeiro = código de dentro de uma subclasse: vê os protegidos e os estáticos junto com os de instância
     public List<Entrada> listarMembros(String interno, boolean estatico, boolean herdeiro) {
+        return listarMembros(interno, estatico, herdeiro, null);
+    }
+
+    // quemPede = classe onde está o cursor: ela vê os próprios privados e o que é do mesmo pacote
+    public List<Entrada> listarMembros(String interno, boolean estatico, boolean herdeiro, String quemPede) {
         final Map<String, Entrada> mapa = new HashMap<String, Entrada>();
         for(Map.Entry<String, Integer> par : hierarquia(interno).entrySet()) {
             final InfoClasse info = info(par.getKey());
             if(info == null) continue;
             for(InfoClasse.Membro m : info.metodos) {
-                if(!permitido(m, estatico, herdeiro) || m.eBridge()) continue;
+                if(!permitido(m, par.getKey(), estatico, herdeiro, quemPede) || m.eBridge()) continue;
                 adicionar(mapa, m, true, par.getValue());
             }
             for(InfoClasse.Membro m : info.campos) {
-                if(!permitido(m, estatico, herdeiro)) continue;
+                if(!permitido(m, par.getKey(), estatico, herdeiro, quemPede)) continue;
                 adicionar(mapa, m, false, par.getValue());
             }
         }
         return new ArrayList<Entrada>(mapa.values());
     }
 
-    public boolean permitido(InfoClasse.Membro m, boolean estatico, boolean herdeiro) {
+    public boolean permitido(InfoClasse.Membro m, String dona, boolean estatico, boolean herdeiro, String quemPede) {
         if(m.eSintetico() || m.nome.charAt(0) == '<') return false;
-        if(herdeiro) return m.ePublico() || m.eProtegido();
-        return m.ePublico() && m.eEstatico() == estatico;
+        if(!herdeiro && m.eEstatico() != estatico) return false;
+        if(m.ePublico()) return true;
+        if(quemPede != null) {
+            if((m.marcas & LeitorFonte.PRIVADO) != 0) return externaDe(dona).equals(externaDe(quemPede));
+            if(pacoteDe(dona).equals(pacoteDe(quemPede))) return true;
+        }
+        return herdeiro && m.eProtegido();
+    }
+
+    public static String externaDe(String interno) {
+        final int p = interno.indexOf('$');
+        return p < 0 ? interno : interno.substring(0, p);
+    }
+
+    public static String pacoteDe(String interno) {
+        return interno.substring(0, interno.lastIndexOf('/') + 1);
     }
 
     public void adicionar(Map<String, Entrada> mapa, InfoClasse.Membro m, boolean metodo, int nivel) {
@@ -250,4 +289,3 @@ public class IndiceJars {
         }
     }
 }
-

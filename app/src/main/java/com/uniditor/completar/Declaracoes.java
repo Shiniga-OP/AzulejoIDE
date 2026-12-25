@@ -86,7 +86,7 @@ public class Declaracoes {
     }
 
     // procura a declaração de "nome" da linha do cursor para cima e depois para baixo
-    // devolve o tipo como está escrito, ou "[]" se for array
+    // devolve o tipo como está escrito, com um "[]" por dimensão
     public static String acharTipo(Buffer buffer, int linhaCursor, String nome) {
         final int total = buffer.totalLinhas();
         for(int i = Math.min(linhaCursor, total - 1); i >= 0; i--) {
@@ -117,9 +117,9 @@ public class Declaracoes {
 
             int antes = p - 1;
             while(antes >= 0 && (linha.charAt(antes) == ' ' || linha.charAt(antes) == '\t')) antes--;
-            boolean matriz = false;
+            String colchetes = "";
             while(antes >= 1 && linha.charAt(antes) == ']' && linha.charAt(antes - 1) == '[') {
-                matriz = true;
+                colchetes += "[]";
                 antes -= 2;
             }
             if(antes >= 0 && linha.charAt(antes) == '>') {
@@ -135,8 +135,8 @@ public class Declaracoes {
             final int fimTipo = antes + 1;
             while(antes >= 0 && (CompletadorPalavras.eIdentificador(linha.charAt(antes)) || linha.charAt(antes) == '.')) antes--;
             final String tipo = linha.substring(antes + 1, fimTipo);
-            if(tipo.isEmpty() || tipo.charAt(0) == '.' || Character.isDigit(tipo.charAt(0)) || eNaoTipo(tipo)) continue;
-            return matriz ? "[]" : tipo;
+            if(tipo.isEmpty() || tipo.charAt(0) == '.' || tipo.endsWith(".") || Character.isDigit(tipo.charAt(0)) || eNaoTipo(tipo)) continue;
+            return tipo + colchetes;
         }
     }
 }

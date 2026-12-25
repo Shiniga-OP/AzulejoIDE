@@ -45,7 +45,7 @@ public class Atualizador {
 						String atual = tela.getPackageManager().getPackageInfo(tela.getPackageName(), 0).versionName;
 						final String nova = att.getString("versaoNome");
 						if(atual != null && maisNova(nova, atual) && compativel(att.optJSONArray("arquiteturas"))) {
-							oferecer(nova, att.getJSONObject("apk"));
+							oferecer(nova, mudancas(att.optJSONArray("msg")), att.getJSONObject("apk"));
 						}
 					} catch(Exception e) {
 						System.out.println("[ERRO]: ao verificar atualização: " + e);
@@ -54,7 +54,7 @@ public class Atualizador {
 			}).start();
 	}
 
-	public void oferecer(final String versao, final JSONObject apk) {
+	public void oferecer(final String versao, final String mudancas, final JSONObject apk) {
 		tela.runOnUiThread(new Runnable() {
 				@Override
 				public void run() {
@@ -62,7 +62,7 @@ public class Atualizador {
 
 					new AlertDialog.Builder(tela)
 						.setTitle("Atualização " + versao)
-						.setMessage("Baixar e instalar?")
+						.setMessage(mudancas + "Baixar e instalar?")
 						.setNegativeButton("Depois", null)
 						.setPositiveButton("Atualizar", new DialogInterface.OnClickListener() {
 							@Override
@@ -73,6 +73,16 @@ public class Atualizador {
 						.show();
 				}
 			});
+	}
+
+	// uma linha do aviso para cada item de "msg"; sem "msg" fica vazio
+	public static String mudancas(JSONArray msg) {
+		final StringBuilder sb = new StringBuilder();
+		if(msg != null) {
+			for(int i = 0; i < msg.length(); i++) sb.append("• ").append(msg.optString(i)).append('\n');
+		}
+		if(sb.length() > 0) sb.append('\n');
+		return sb.toString();
 	}
 
 	public void instalar(final JSONObject apk) {

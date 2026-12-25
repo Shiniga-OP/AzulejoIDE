@@ -44,12 +44,12 @@ public class AnalisadorEcj {
 	// o ECJ exige que o arquivo tenha o nome do tipo público
 	public static final Pattern TIPO_PUBLICO = Pattern.compile("\\bpublic\\s+(?:(?:final|abstract|strictfp)\\s+)*(?:class|interface|enum|@\\s*interface)\\s+([A-Za-z_$][A-Za-z0-9_$]*)");
 
-	public final AmbienteJars ambiente;
+	public final AmbienteFontes ambiente;
 	public final Map<String, String> opcoes = new HashMap<String, String>();
 
 	// versao: "1.7", a mesma do -source
-	public AnalisadorEcj(List<File> jars, String versao) {
-		ambiente = new AmbienteJars(jars);
+	public AnalisadorEcj(List<File> jars, List<File> fontes, String versao) {
+		ambiente = new AmbienteFontes(jars, fontes);
 		opcoes.put(CompilerOptions.OPTION_Source, versao);
 		opcoes.put(CompilerOptions.OPTION_TargetPlatform, versao);
 		opcoes.put(CompilerOptions.OPTION_Compliance, versao);
@@ -64,6 +64,8 @@ public class AnalisadorEcj {
 		final ICompilerRequestor requisitor = new ICompilerRequestor() {
 			@Override
 			public void acceptResult(CompilationResult resultado) {
+				// o ECJ também devolve os problemas dos outros arquivos que ele abriu
+				if(resultado.getCompilationUnit() != unidade) return;
 				final CategorizedProblem[] problemas = resultado.getProblems();
 				if(problemas == null) return;
 				for(CategorizedProblem p : problemas) {
